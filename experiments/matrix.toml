@@ -1,0 +1,427 @@
+# =============================================================================
+# LearnedShockCapturing.jl: experiment matrix
+# =============================================================================
+# Encodes the benchmark / degree / mesh table, the method set M1-M6 and the
+# ablations (see docs/methods.md).
+#
+# Consumed by experiments/run_matrix.jl.  Nothing here is read by the elixirs
+# directly: run_matrix.jl translates rows into `MethodConfig` objects and calls
+# `run_elixir(benchmark::Symbol, config; outdir)` (elixirs/common.jl, W2).
+#
+# Mesh convention
+# ---------------
+#   mesh_kind = "cells"       -> `mesh` entries are element counts per direction
+#                                (1D: total elements).  Passed as `cells=`.
+#   mesh_kind = "refinement"  -> `mesh` entries are TreeMesh/P4estMesh
+#                                `initial_refinement_level`.  Passed as
+#                                `refinement=`.
+#   n_trees   = number of base trees (P4estMesh); total element count used for
+#               the `cells` CSV column and for `dof` is
+#               n_trees * (2^refinement)^dim   (n_trees = 1 for TreeMesh).
+#
+# Reference convention (drives the error metrics in run_matrix.jl)
+# ----------------------------------------------------------------
+#   "exact_csv"   read reference/exact/{benchmark}_{n}_{scheme}.csv (x,rho,u,p),
+#                 largest n wins; if absent fall back to the inline pure-Julia
+#                 exact Riemann evaluator (Sod only), else NaN.
+#   "analytic_ic" the elixir's initial_condition is the exact solution as a
+#                 function of (x, t); reference = compute_coefficients(t_final).
+#   "fine_csv"    reference/exact/{benchmark}_{n}_{scheme}.csv from the C++ FV
+#                 reference; NaN with a logged note if missing.
+#   "none"        no reference -> l1_rho / l2_rho / overshoot / undershoot NaN.
+#                 TV is still computed (it needs no reference).
+#
+# Method symbols: M1..M6
+#   hg_classical  M1  HG blending, classical modal indicator
+#   pp_visc       M2  Persson-Peraire sensor + artificial viscosity
+#   hg_nn_class   M3  HG blending, learned classifier (Model A)
+#   hg_nn_reg     M4  HG blending, learned regression of alpha (Model B)
+#   pp_nn_visc    M5  learned viscosity amount in the Persson-Peraire route
+#   idp           M6  HG blending + IDP subcell limiting (robustness reference)
+# =============================================================================
+
+schema_version = 1
+generated_for = "LearnedShockCapturing.jl"
+
+# -----------------------------------------------------------------------------
+# Global defaults.  The fixed numerical baseline holds for EVERY run; only the
+# ablations below are allowed to move any of these, and each one moves exactly
+# one knob.
+# -----------------------------------------------------------------------------
+[defaults]
+cfl              = 0.5
+volume_flux      = "flux_ranocha"           # fixed baseline
+surface_flux     = "flux_ranocha_lax_friedrichs"
+time_integrator  = "SSPRK43"
+gamma            = 1.4
+alpha_max        = 0.5                      # fixed baseline
+alpha_min        = 0.001
+alpha_smooth     = true
+positivity       = false                    # Zhang-Shu stage limiter; elixirs/common.jl turns it on for the viscosity route and the positivity-critical cases
+gradient_variables = "conservative"         # naive flavour is the default
+seed             = 20260824
+n_alpha_records  = 100                      # analysis points recorded into alpha.h5
+save_snapshot    = true
+
+# Learned-model weight files .  run_matrix.jl passes the right one per method.
+[defaults.weights]
+hg_nn_class = "training/runs/modelA/weights.json"
+hg_nn_reg   = "training/runs/modelB/weights.json"
+pp_nn_visc  = "training/runs/modelC/weights.json"
+
+# All six methods, in M1..M6 order.  Used when a benchmark does not override.
+[defaults.methods]
+all = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+
+
+# =============================================================================
+# BENCHMARKS, the benchmark table, verbatim on degrees and mesh-level counts.
+# =============================================================================
+
+# --- Sod shock tube ----------------------------------------------------------
+# shock + contact + rarefaction; exact reference available.
+[benchmarks.sod]
+dim        = 1
+degrees    = [3, 4, 5, 6, 7]
+mesh_kind  = "cells"
+mesh       = [100, 200, 400]                # 100/200/400
+t_final    = 0.2
+cfl        = 0.5
+domain     = [0.0, 1.0]
+reference  = "exact_csv"
+ref_scheme = "exact"
+smooth     = false                          # false-positive rate undefined
+cut_axis   = 1
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "Primary quantitative case. pp_visc/pp_nn_visc use the parabolic route (conservative gradients by default)."
+
+# Left/right states for the inline pure-Julia exact Riemann fallback used when
+# reference/exact/sod_*_exact.csv has not been generated yet.
+[benchmarks.sod.riemann]
+rho_left  = 1.0
+u_left    = 0.0
+p_left    = 1.0
+rho_right = 0.125
+u_right   = 0.0
+p_right   = 0.1
+x0        = 0.5
+
+# --- Shu-Osher ---------------------------------------------------------------
+# shock + smooth high-frequency structure: the false-positive trap.
+[benchmarks.shu_osher]
+dim        = 1
+degrees    = [3, 4, 5, 6, 7]
+mesh_kind  = "cells"
+mesh       = [200, 400, 800]                # 200/400/800
+t_final    = 1.8
+cfl        = 0.5
+domain     = [-5.0, 5.0]
+reference  = "fine_csv"                     # C++ WENO5 at 1e4-1e5 cells
+ref_scheme = "weno5"
+smooth     = false
+cut_axis   = 1
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "t_final = 1.8 is the classical Shu-Osher output time (Trixi's stock elixir uses 2.0)."
+
+# --- Sedov blast, 1D ---------------------------------------------------------
+[benchmarks.sedov_1d]
+dim        = 1
+degrees    = [3, 5, 7]
+mesh_kind  = "cells"
+mesh       = [64, 128, 256]                 # 3 levels
+t_final    = 12.5
+cfl        = 0.5
+domain     = [-2.0, 2.0]
+reference  = "fine_csv"
+ref_scheme = "musclhancock"
+smooth     = false
+cut_axis   = 1
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "Positivity stress test; also run in the positivity ablation."
+
+# --- Sedov blast, 2D ---------------------------------------------------------
+[benchmarks.sedov_2d]
+dim        = 2
+degrees    = [3, 5, 7]
+mesh_kind  = "refinement"
+mesh       = [4, 5, 6]                      # 16^2 / 32^2 / 64^2 elements
+n_trees    = 1
+t_final    = 12.5
+cfl        = 0.5
+domain     = [-2.0, 2.0, -2.0, 2.0]
+reference  = "none"
+smooth     = false
+cut_axis   = 1
+cut_value  = 0.0                            # y = 0 cut for TV / overshoot
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "Fig 6 (contours, four methods) and Fig 10 (entropy) source."
+
+# --- Isentropic vortex, 2D ---------------------------------------------------
+# convergence order; must show no accuracy loss; smooth => false positives are
+# measurable here.
+[benchmarks.isentropic_vortex]
+dim        = 2
+degrees    = [3, 4, 5, 6, 7]
+mesh_kind  = "refinement"
+mesh       = [2, 3, 4]                      # 4^2 / 8^2 / 16^2 elements
+n_trees    = 1
+t_final    = 20.0                           # exactly one advection period on [-10,10]^2
+cfl        = 0.5
+domain     = [-10.0, 10.0, -10.0, 10.0]
+reference  = "analytic_ic"
+smooth     = true                           # -> false_positive_frac := flagged_frac
+cut_axis   = 1
+cut_value  = 0.0
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "Fig 5: L2 vs DOF convergence + false-positive rate. Errors use LGL quadrature, not the uniform-grid sampler."
+
+# --- 2D Riemann problem, configuration 3 -------------------------------------
+[benchmarks.riemann2d_cfg3]
+dim        = 2
+degrees    = [3, 5]
+mesh_kind  = "refinement"
+mesh       = [5, 6]                         # 32^2 / 64^2 elements, 2 levels
+n_trees    = 1
+t_final    = 0.3                            # Kurganov-Tadmor config 3 output time
+cfl        = 0.5
+domain     = [0.0, 1.0, 0.0, 1.0]
+reference  = "none"
+smooth     = false
+cut_axis   = 1
+cut_value  = 0.5
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "Fig 7 Schlieren panels."
+
+# --- Double Mach reflection --------------------------------------------------
+[benchmarks.double_mach]
+dim        = 2
+degrees    = [3, 5]
+mesh_kind  = "refinement"
+mesh       = [4, 5]
+n_trees    = 4                              # P4estMesh 4x1 base trees on [0,4]x[0,1]
+t_final    = 0.2
+cfl        = 0.4                            # tightened: strong oblique shock
+domain     = [0.0, 4.0, 0.0, 1.0]
+reference  = "none"
+smooth     = false
+cut_axis   = 1
+cut_value  = 0.25
+methods    = ["hg_classical", "hg_nn_class", "hg_nn_reg", "idp"]
+notes      = "EXPENSIVE (2-6 CPU-h each at the fine level, docs/methods.md). Persson-Peraire variants excluded: the parabolic route on P4estMesh with the DMR inflow BC is out of scope (recorded as a limitation, docs/methods.md scope rule). Also appears in the positivity ablation."
+
+# --- Forward-facing step, Mach 3 ---------------------------------------------
+[benchmarks.forward_step]
+dim        = 2
+degrees    = [3, 5]
+mesh_kind  = "refinement"
+mesh       = [3, 4]
+n_trees    = 3                              # P4estMesh step-cutout geometry
+t_final    = 4.0
+cfl        = 0.4
+domain     = [0.0, 3.0, 0.0, 1.0]
+reference  = "none"
+smooth     = false
+cut_axis   = 1
+cut_value  = 0.5
+methods    = ["hg_classical", "hg_nn_class", "hg_nn_reg", "idp"]
+notes      = "EXPENSIVE. Corner singularity robustness. Figure 8 pairs this with/without positivity limiting."
+
+# --- Kelvin-Helmholtz --------------------------------------------------------
+[benchmarks.kelvin_helmholtz]
+dim        = 2
+degrees    = [3, 5]
+mesh_kind  = "refinement"
+mesh       = [5, 6]                         # 32^2 / 64^2
+n_trees    = 1
+t_final    = 3.0
+cfl        = 0.5
+domain     = [-1.0, 1.0, -1.0, 1.0]
+reference  = "none"
+smooth     = false                          # shear, not shocks: over-triggering is the story
+cut_axis   = 1
+cut_value  = 0.0
+methods    = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "pp_nn_visc", "idp"]
+notes      = "Fig 9 (two times) and Fig 10 (entropy). Over-dissipation of the shear layer is the metric of interest."
+
+
+# =============================================================================
+# ABLATIONS: with and without smoothing, with and
+# without positivity limiting, an alternative volume flux, and the gradient-variable switch.
+# Each ablation moves exactly ONE knob away from [defaults].
+# `mesh_index` is 1-based into the benchmark's own `mesh` list.
+# =============================================================================
+
+# A1: alpha smoothing off (the smoothing tail is shared; this
+#     quantifies how much of the behaviour is the tail rather than the sensor).
+[ablations.alpha_smooth_off]
+description = "Neighbour smoothing (Trixi apply_smoothing!) disabled for every blending method."
+benchmarks  = ["sod", "shu_osher", "sedov_1d", "kelvin_helmholtz"]
+methods     = ["hg_classical", "hg_nn_class", "hg_nn_reg"]
+degrees     = [5]
+mesh_index  = [2]
+[ablations.alpha_smooth_off.extra]
+alpha_smooth = false
+
+# A2: positivity limiting OFF on the two positivity-critical cases.  This is the
+#     default state, run explicitly so the robustness matrix has both arms.
+[ablations.positivity_off]
+description = "Zhang-Shu stage limiter disabled; measures the capturing route, not the safety net."
+benchmarks  = ["sedov_1d", "sedov_2d", "double_mach"]
+methods     = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "idp"]
+degrees     = [3, 5]
+mesh_index  = [1, 2]
+[ablations.positivity_off.extra]
+positivity = false
+
+# A3: positivity limiting ON, same rows as A2 -> the paired arm of the robustness matrix.
+[ablations.positivity_on]
+description = "Zhang-Shu PositivityPreservingLimiterZhangShu enabled on the same rows as positivity_off."
+benchmarks  = ["sedov_1d", "sedov_2d", "double_mach"]
+methods     = ["hg_classical", "pp_visc", "hg_nn_class", "hg_nn_reg", "idp"]
+degrees     = [3, 5]
+mesh_index  = [1, 2]
+[ablations.positivity_on.extra]
+positivity = true
+
+# A4: volume-flux sensitivity, ("Fix the first as baseline, one
+#     sensitivity run on the second").
+[ablations.volume_flux_chandrashekar]
+description = "Swap flux_ranocha -> flux_chandrashekar in the flux-differencing volume integral."
+benchmarks  = ["sod", "shu_osher", "sedov_1d", "sedov_2d"]
+methods     = ["hg_classical", "hg_nn_class"]
+degrees     = [3, 5]
+mesh_index  = [2]
+[ablations.volume_flux_chandrashekar.extra]
+volume_flux = "flux_chandrashekar"
+
+# A5: viscosity gradient variables, the entropy-variable fix.
+#     conservative = the naive flavour that MAY show positive dS/dt excursions.
+[ablations.visc_gradient_conservative]
+description = "Persson-Peraire artificial viscosity with CONSERVATIVE-variable gradients (naive; entropy stability not guaranteed)."
+benchmarks  = ["sod", "shu_osher", "sedov_1d", "sedov_2d", "kelvin_helmholtz"]
+methods     = ["pp_visc", "pp_nn_visc"]
+degrees     = [3, 5]
+mesh_index  = [2]
+[ablations.visc_gradient_conservative.extra]
+gradient_variables = "conservative"
+
+# A6: the fixed flavour, must not violate.
+[ablations.visc_gradient_entropy]
+description = "Same runs with ENTROPY-variable gradients (LaplaceDiffusionEntropyVariables pattern); violations must disappear."
+benchmarks  = ["sod", "shu_osher", "sedov_1d", "sedov_2d", "kelvin_helmholtz"]
+methods     = ["pp_visc", "pp_nn_visc"]
+degrees     = [3, 5]
+mesh_index  = [2]
+[ablations.visc_gradient_entropy.extra]
+gradient_variables = "entropy"
+
+# A7: CFL refinement study for the time-integration confound.  Not strictly an ablation of the
+#     sensor, but it lives in the same phase.
+[ablations.cfl_refinement]
+description = "CFL 0.5 -> 0.125 on a smooth-dominated and a shock-dominated case; fully discrete entropy violations must shrink with dt."
+benchmarks  = ["sod", "isentropic_vortex"]
+methods     = ["hg_classical", "hg_nn_class"]
+degrees     = [5]
+mesh_index  = [2]
+cfl         = 0.125
+[ablations.cfl_refinement.extra]
+cfl_refinement = true
+
+
+# =============================================================================
+# PHASES, what `run_matrix.jl --phase X` expands to.
+# Two forms are supported:
+#   (a) explicit  : one or more [[phases.NAME.runs]] tables
+#   (b) filter    : `all = true` (every benchmark's own lists) or an explicit
+#                   benchmarks/methods/degrees/mesh_index restriction
+# =============================================================================
+
+# --- smoke: minutes, cheap, safe to run at any time --------------------
+[phases.smoke]
+description = "Go/no-go gate: a constant-alpha custom indicator must run inside VolumeIntegralShockCapturingHG, and a smooth periodic case with a purely entropy-conservative flux must conserve entropy to time-integration error."
+expected_cost_cpu_h = 0.2
+
+  # S1, the de-risking run.  A constant-alpha indicator is not one of the six
+  # methods; it is requested through `extra` on the hg_classical path so no new
+  # method symbol has to be added to elixirs/common.jl (contract note, see
+  # experiments/README.md).
+  [[phases.smoke.runs]]
+  label     = "constant-alpha go/no-go"
+  benchmark = "sod"
+  methods   = ["hg_classical"]
+  degrees   = [3]
+  mesh      = [100]
+  t_final   = 0.2
+  [phases.smoke.runs.extra]
+  indicator   = "constant_alpha"
+  alpha_const = 0.3
+
+  # S2, entropy conservation on a smooth periodic case, purely EC surface flux
+  # (no LLF dissipation), short time.  dS/dt must be zero to time-integration
+  # error; this validates the EntropyAuditCallback for every later run.
+  [[phases.smoke.runs]]
+  label     = "entropy-conservation check"
+  benchmark = "isentropic_vortex"
+  methods   = ["hg_classical"]
+  degrees   = [3]
+  mesh      = [3]
+  t_final   = 1.0
+  [phases.smoke.runs.extra]
+  surface_flux        = "flux_ranocha"   # purely entropy-conservative: no dissipation
+  entropy_conservative_check = true
+  alpha_max           = 0.0              # pure DG: no blending, no FV dissipation
+  positivity          = false
+
+  # S3, the learned indicator must drive alpha on Sod without crashing
+  # Skipped automatically if the weights file is absent.
+  [[phases.smoke.runs]]
+  label     = "learned indicator live"
+  benchmark = "sod"
+  methods   = ["hg_nn_class"]
+  degrees   = [3]
+  mesh      = [100]
+  t_final   = 0.2
+  skip_if_weights_missing = true
+
+# --- baselines: M1/M2 across the whole 1D set -------------------------------
+[phases.baselines]
+description = "Classical baselines (M1 HG blending, M2 Persson-Peraire viscosity) on the full 1D benchmark set, all declared degrees and mesh levels. No learned model required."
+expected_cost_cpu_h = 6
+benchmarks = ["sod", "shu_osher", "sedov_1d"]
+methods    = ["hg_classical", "pp_visc"]
+
+# --- matrix: everything ------------------------------------------------------
+[phases.matrix]
+description = "Full docs/methods.md matrix: every benchmark x its declared methods x degrees x mesh levels. Requires trained weights for M3/M4/M5."
+expected_cost_cpu_h = 160
+all = true
+
+# --- ablations ---------------------------------------------------------------
+[phases.ablations]
+description = "Every entry of the [ablations] table above."
+expected_cost_cpu_h = 25
+use_ablations = [
+  "alpha_smooth_off",
+  "positivity_off",
+  "positivity_on",
+  "volume_flux_chandrashekar",
+  "visc_gradient_conservative",
+  "visc_gradient_entropy",
+  "cfl_refinement",
+]
+
+# --- convenience sub-phases --------------------------------------------------
+[phases.matrix_1d]
+description = "The 1D part of the full matrix; runs in a couple of hours and unblocks figures 2, 3, 4, 11, 12."
+expected_cost_cpu_h = 20
+benchmarks = ["sod", "shu_osher", "sedov_1d"]
+
+[phases.matrix_2d_cheap]
+description = "2D cases that are not double Mach or forward-facing step."
+expected_cost_cpu_h = 45
+benchmarks = ["sedov_2d", "isentropic_vortex", "riemann2d_cfg3", "kelvin_helmholtz"]
+
+[phases.matrix_2d_expensive]
+description = "Double Mach reflection and forward-facing step. Overnight / cloud only (09_Deploy/)."
+expected_cost_cpu_h = 90
+benchmarks = ["double_mach", "forward_step"]

@@ -1,0 +1,38 @@
+{
+  "model_config": {
+    "model": "A",
+    "n_in": 10,
+    "hidden": [
+      32,
+      32
+    ],
+    "act": "tanh",
+    "head": "sigmoid",
+    "feature_config_hash": "lsc-features-v1"
+  },
+  "args": {
+    "model": "A",
+    "data": "data/generated/ensemble_1d.h5",
+    "splits": "data/splits/split_v1.json",
+    "hidden": "32,32",
+    "act": "tanh",
+    "lr": 0.001,
+    "epochs": 150,
+    "batch": 8192,
+    "seed": 0,
+    "out": "training/runs/modelA",
+    "device": "cuda",
+    "sched": "cosine",
+    "patience": 20,
+    "min_delta": 0.0,
+    "weight_decay": 0.0001,
+    "grad_clip": 0.0,
+    "lambda_sparsity": 0.001,
+    "subsample": null,
+    "pos_neg_ratio": 3.0,
+    "no_balance": false,
+    "drop_boundary": false,
+    "all_degrees": false,
+    "log_every": 10
+  }
+}

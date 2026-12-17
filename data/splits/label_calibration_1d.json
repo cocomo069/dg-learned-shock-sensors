@@ -1,0 +1,11 @@
+{
+  "label_threshold": 0.243697869936004,
+  "label_threshold_method": "otsu",
+  "label_alpha_min": 0.001,
+  "n_samples": 947200,
+  "n_positive": 14218,
+  "positive_fraction": 0.015011,
+  "n_disagreement": 40259,
+  "disagreement_fraction": 0.042503,
+  "rule": "the labelling rule consensus: y = (metric > threshold) AND (alpha_raw > alpha_min)"
+}

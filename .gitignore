@@ -1,0 +1,28 @@
+# Julia
+*.jl.cov
+*.jl.mem
+LocalPreferences.toml
+# Generated data and run output (regenerable from seeds)
+data/generated/
+experiments/results/raw/
+elixirs/meshes/
+out/
+*.h5
+*.hdf5
+*.vtu
+*.pvd
+# Python
+__pycache__/
+*.pyc
+.venv/
+training/_smoke/
+training/checkpoints/
+# C++
+reference/cpp/build/
+*.o
+*.obj
+*.exe
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/

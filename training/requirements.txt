@@ -1,0 +1,24 @@
+# PyTorch training environment (Python 3.13).
+#
+# The two production models were trained on a Pascal GPU (compute capability 6.1, 4 GB).
+# PyTorch CUDA wheels from the cu128 line onwards dropped Pascal kernels, so the cu118 line
+# was used; 2.7.1 is the last torch release published on it. Everything in training/ also
+# runs on CPU, only slower, so a plain `pip install torch` works as well:
+#
+#   python -m pip install torch --index-url https://download.pytorch.org/whl/cu118
+#
+# Install:
+#   python -m pip install -r training/requirements.txt
+
+--index-url https://download.pytorch.org/whl/cu118
+--extra-index-url https://pypi.org/simple
+
+torch==2.7.1+cu118
+
+# Data I/O. h5py reads the HDF5 ensembles produced by the Julia data pipeline;
+# numpy is the in-RAM staging format for training/dataset.py.
+h5py>=3.11,<4
+numpy>=2.0,<3
+
+# Not required by training/: matplotlib (figures/ owns plotting), sklearn (metrics are
+# implemented in numpy inside train.py and eval.py).

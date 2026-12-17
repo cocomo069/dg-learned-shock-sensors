@@ -1,0 +1,100 @@
+{
+  "model": "B",
+  "feature_config_hash": "lsc-features-v1",
+  "best_epoch": 147,
+  "best_val_loss": 0.0015370745979515733,
+  "final_val_loss": 0.0015370745979515733,
+  "wall_seconds": 76.59071445465088,
+  "n_parameters": 1441,
+  "hyperparameters": {
+    "hidden": [
+      32,
+      32
+    ],
+    "act": "tanh",
+    "lr": 0.001,
+    "batch": 8192,
+    "epochs_requested": 150,
+    "weight_decay": 0.0001,
+    "sched": "cosine",
+    "patience": 20,
+    "seed": 0,
+    "in_preregistered_grid": true
+  },
+  "device": {
+    "device": "cuda",
+    "torch_version": "2.7.1+cu118",
+    "torch_cuda_version": "11.8",
+    "cuda_available": true,
+    "python": "3.13.2",
+    "gpu_name": "Quadro P2000",
+    "gpu_capability": "sm_61",
+    "gpu_total_mem_gb": 4.0
+  },
+  "train_stats": {
+    "h5_path": "data/generated/ensemble_1d.h5",
+    "split": "train",
+    "model": "B",
+    "n_total_in_file": 947200,
+    "n_after_run_filter": 755200,
+    "n_after_degree_filter": 755200,
+    "n_after_all_filters": 755200,
+    "n_before_subsample": 755200,
+    "n_before_balance": 755200,
+    "n_samples": 755200,
+    "n_pos": 9565,
+    "n_neg": 745635,
+    "pos_fraction": 0.01266551906779661,
+    "balanced": false,
+    "pos_neg_ratio_target": 3.0,
+    "degrees": [
+      3,
+      5
+    ],
+    "n_runs": 59,
+    "n_boundary": 0,
+    "n_disagreement": 30137,
+    "drop_boundary": false,
+    "drop_disagreement": false,
+    "seed": 0
+  },
+  "val_stats": {
+    "h5_path": "data/generated/ensemble_1d.h5",
+    "split": "val",
+    "model": "B",
+    "n_total_in_file": 947200,
+    "n_after_run_filter": 192000,
+    "n_after_degree_filter": 192000,
+    "n_after_all_filters": 192000,
+    "n_before_subsample": 192000,
+    "n_before_balance": 192000,
+    "n_samples": 192000,
+    "n_pos": 4653,
+    "n_neg": 187347,
+    "pos_fraction": 0.024234375,
+    "balanced": false,
+    "pos_neg_ratio_target": 3.0,
+    "degrees": [
+      3,
+      5
+    ],
+    "n_runs": 15,
+    "n_boundary": 0,
+    "n_disagreement": 10122,
+    "drop_boundary": false,
+    "drop_disagreement": false,
+    "seed": 0
+  },
+  "lambda_sparsity": 0.001,
+  "val": {
+    "mse": 0.0015211722886438004,
+    "rmse": 0.0390022087662199,
+    "mae": 0.008208028994849353,
+    "max_abs_err": 0.649993896484375,
+    "mean_pred": 0.015902315125575342,
+    "mean_target": 0.015261022381893781,
+    "pearson_r": 0.8762472248800649,
+    "roc_auc_vs_label": 0.98132028281822
+  },
+  "export_roundtrip_max_abs_diff": 1.1102230246251565e-16
+}
